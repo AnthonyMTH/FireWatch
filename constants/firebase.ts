@@ -3,6 +3,7 @@ import Constants from 'expo-constants';
 import { initializeApp } from 'firebase/app';
 //@ts-ignore
 import { getReactNativePersistence, initializeAuth } from 'firebase/auth';
+import { getFirestore } from 'firebase/firestore';
 
 const firebaseConfig = {
   apiKey: Constants.expoConfig?.extra?.firebaseApiKey,
@@ -18,3 +19,5 @@ const app = initializeApp(firebaseConfig);
 export const auth = initializeAuth(app, {
   persistence: getReactNativePersistence(AsyncStorage)
 });
+
+export const db = getFirestore(app);

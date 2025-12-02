@@ -46,3 +46,6 @@ app-example
 .env
 # To not expose Google Maps API key
 app.json
+
+
+fire-watch-922b7-firebase-adminsdk-fbsvc-992e4b146e.json
