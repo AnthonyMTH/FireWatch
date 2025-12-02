@@ -1,6 +1,6 @@
-import { getDisasterZones } from '@/lib/firebase/firestore';
-import { DisasterZone } from '@/interfaces/DisasterZone';
 import { gradientColors } from '@/constants/theme';
+import { DisasterZone } from '@/interfaces/DisasterZone';
+import { subscribeToDisasterZones } from '@/lib/firebase/firestore';
 import { getRiskColor, getRiskText } from '@/src/utils/detailsUtils';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -14,13 +14,15 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    async function loadZones() {
-      setLoading(true);
-      const fetchedZones = await getDisasterZones();
-      setZones(fetchedZones);
+    const unsubscribe = subscribeToDisasterZones((newZones) => {
+      console.log("Datos recibidos en tiempo real", newZones.length);
+      setZones(newZones);
       setLoading(false);
-    }
-    loadZones();
+    });
+
+    // Cuando el usuario cierre la app o cambie de pantalla, 
+    // ejecutamos unsubscribe para dejar de escuchar y no gastar datos/batería
+    return () => unsubscribe();
   }, []);
 
   const handleCardPress = (zone: DisasterZone) => {

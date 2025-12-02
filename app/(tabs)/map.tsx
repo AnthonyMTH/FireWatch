@@ -1,4 +1,4 @@
-import { getDisasterZones } from '@/lib/firebase/firestore';
+import { subscribeToDisasterZones } from '@/lib/firebase/firestore';
 import { getRiskColor } from '@/src/utils/detailsUtils';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
@@ -6,7 +6,6 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import MapView, { Heatmap, PROVIDER_GOOGLE } from 'react-native-maps';
 
-// Helper to convert risk level to a numeric weight for the heatmap
 const riskToWeight = (risk: string): number => {
   switch (risk.toLowerCase()) {
     case 'alto':
@@ -27,30 +26,31 @@ export default function MapScreen() {
   const mapRef = useRef<MapView>(null);
 
   useEffect(() => {
-    async function fetchData() {
+    let unsubscribe: () => void | undefined;
+    async function initMap() {
       setLoading(true);
       await requestLocationPermission();
-      const fetchedZones = await getDisasterZones();
-      
-      // Transform Firestore data into heatmap points
-      const points = fetchedZones.map(zone => ({
-        latitude: zone.latitude,
-        longitude: zone.longitude,
-        weight: riskToWeight(zone.risk),
-      }));
-      setHeatmapPoints(points);
-      setLoading(false);
 
-      // Animate to fit all points after fetching
-      if (points.length > 0 && mapRef.current) {
-        const coordinates = points.map(p => ({ latitude: p.latitude, longitude: p.longitude }));
-        mapRef.current.fitToCoordinates(coordinates, {
-          edgePadding: { top: 50, right: 50, bottom: 50, left: 50 },
-          animated: true,
-        });
-      }
+      unsubscribe = subscribeToDisasterZones((zones) => {        
+        const points = zones.map(zone => ({
+          latitude: zone.latitude,
+          longitude: zone.longitude,
+          weight: riskToWeight(zone.risk),
+        }));
+
+        setHeatmapPoints(points);
+        setLoading(false);
+      });
     }
-    fetchData();
+
+    initMap();
+
+    // Limpieza al salir de la pantalla
+    return () => {
+      if (unsubscribe) {
+        unsubscribe();
+      }
+    };
   }, []);
 
   const requestLocationPermission = async () => {
@@ -111,7 +111,7 @@ export default function MapScreen() {
           {heatmapPoints.length > 0 && (
             <Heatmap
               points={heatmapPoints}
-              radius={50} // Increased radius for better visibility
+              radius={50}
               opacity={0.8}
               gradient={{
                 colors: ['#22c55e', '#eab308', '#f97316', '#ef4444'],

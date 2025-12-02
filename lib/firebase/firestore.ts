@@ -91,3 +91,22 @@ export function onZoneReadingsUpdate(zoneId: string, callback: (reading: Reading
 
   return unsubscribe;
 }
+
+// Esta función NO devuelve una promesa, recibe un "callback"
+export function subscribeToDisasterZones(onUpdate: (zones: DisasterZone[]) => void) {
+  const q = query(collection(db, "disaster_zones"), orderBy("name"));
+
+  // onSnapshot crea la conexión en vivo
+  const unsubscribe = onSnapshot(q, (snapshot) => {
+    const zonesData = snapshot.docs.map(doc => ({
+      id: doc.id,
+      ...doc.data()
+    })) as DisasterZone[];
+    
+    // Aquí avisamos a la pantalla que hay nuevos datos
+    onUpdate(zonesData);
+  });
+
+  // Retornamos la función para "desconectarnos" cuando salgamos de la pantalla
+  return unsubscribe;
+}

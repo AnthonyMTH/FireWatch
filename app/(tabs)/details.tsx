@@ -25,17 +25,19 @@ const MAX_READINGS_IN_CHART = 6;
 export default function DetailsScreen() {
   const params = useLocalSearchParams();
   
-  // State for the list of all available zones (for the picker)
+  // State para listar zonas (picker)
   const [zones, setZones] = useState<DisasterZone[]>([]);
-  // State for the currently selected zone ID
   const [selectedZoneId, setSelectedZoneId] = useState<string | undefined>(params.zoneId as string);
-  // State for the readings of the selected zone (for the charts)
   const [readings, setReadings] = useState<Reading[]>([]);
-  // Loading states
   const [loading, setLoading] = useState(true);
   const [zonesLoading, setZonesLoading] = useState(true);
 
-  // Effect to load all zones for the picker on component mount
+  useEffect(() => {
+    if (params.zoneId) {
+      setSelectedZoneId(params.zoneId as string);
+    }
+  }, [params.zoneId]);
+
   useEffect(() => {
     async function loadZones() {
       setZonesLoading(true);
@@ -49,7 +51,6 @@ export default function DetailsScreen() {
     loadZones();
   }, []);
 
-  // Effect to fetch data and listen for updates for the selected zone
   useEffect(() => {
     if (!selectedZoneId) return;
 
@@ -57,16 +58,16 @@ export default function DetailsScreen() {
     let unsubscribe: () => void;
 
     async function setupZoneData() {
-      // Fetch initial historical data
+      // Fetch data inicial
       const initialReadings = await getZoneReadings(selectedZoneId!);
       setReadings(initialReadings);
       setLoading(false);
 
-      // Set up a real-time listener for new readings
+      // Listener para nuevas lecturas en tiempo real
       unsubscribe = onZoneReadingsUpdate(selectedZoneId!, (newReading) => {
         setReadings((prevReadings) => {
           const updatedReadings = [...prevReadings, newReading];
-          // Keep the number of readings to a maximum
+          // Limitar el numero de lecturas
           if (updatedReadings.length > MAX_READINGS_IN_CHART) {
             return updatedReadings.slice(updatedReadings.length - MAX_READINGS_IN_CHART);
           }
@@ -77,7 +78,6 @@ export default function DetailsScreen() {
 
     setupZoneData();
 
-    // Cleanup: Unsubscribe from the listener when the component unmounts or the zone changes
     return () => {
       if (unsubscribe) {
         unsubscribe();
@@ -102,7 +102,7 @@ export default function DetailsScreen() {
     },
   };
 
-  // Prepare data for charts, show empty state if no readings
+  // Preparar datos para gráficos, mostrar el estado vacío si no hay lecturasPrepare data for charts, show empty state if no readings
   const chartLabels = readings.length > 0 ? readings.map(r => format(r.timestamp, 'HH:mm')) : ["-"];
   const humidityData = readings.length > 0 ? readings.map(r => parseFloat(r.humidity)) : [0];
   const tempData = readings.length > 0 ? readings.map(r => parseFloat(r.temperature)) : [0];
