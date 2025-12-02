@@ -1,35 +1,89 @@
-import { zonesDataDetails } from "@/components/tempData/data";
 import { gradientColors } from "@/constants/theme";
+import { DisasterZone } from "@/interfaces/DisasterZone";
+import { Reading } from "@/interfaces/Reading";
+import { getDisasterZones, getZoneReadings, onZoneReadingsUpdate } from "@/lib/firebase/firestore";
 import { Picker } from "@react-native-picker/picker";
+import { format } from 'date-fns';
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import {
-    Dimensions,
-    KeyboardAvoidingView,
-    Platform,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
+  ActivityIndicator,
+  Dimensions,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
 import { LineChart } from "react-native-chart-kit";
 
 const screenWidth = Dimensions.get("window").width;
+const MAX_READINGS_IN_CHART = 6;
 
 export default function DetailsScreen() {
   const params = useLocalSearchParams();
-  const initialZoneId = params.zoneId ? parseInt(params.zoneId as string) : 1;
+  
+  // State for the list of all available zones (for the picker)
+  const [zones, setZones] = useState<DisasterZone[]>([]);
+  // State for the currently selected zone ID
+  const [selectedZoneId, setSelectedZoneId] = useState<string | undefined>(params.zoneId as string);
+  // State for the readings of the selected zone (for the charts)
+  const [readings, setReadings] = useState<Reading[]>([]);
+  // Loading states
+  const [loading, setLoading] = useState(true);
+  const [zonesLoading, setZonesLoading] = useState(true);
 
-  const [selectedZoneId, setSelectedZoneId] = useState(initialZoneId);
-
-  const selectedZone = zonesDataDetails.find((z) => z.id === selectedZoneId) || zonesDataDetails[0];
-
+  // Effect to load all zones for the picker on component mount
   useEffect(() => {
-    if (params.zoneId) {
-      setSelectedZoneId(parseInt(params.zoneId as string));
+    async function loadZones() {
+      setZonesLoading(true);
+      const fetchedZones = await getDisasterZones();
+      setZones(fetchedZones);
+      if (!selectedZoneId && fetchedZones.length > 0) {
+        setSelectedZoneId(fetchedZones[0].id);
+      }
+      setZonesLoading(false);
     }
-  }, [params.zoneId]);
+    loadZones();
+  }, []);
+
+  // Effect to fetch data and listen for updates for the selected zone
+  useEffect(() => {
+    if (!selectedZoneId) return;
+
+    setLoading(true);
+    let unsubscribe: () => void;
+
+    async function setupZoneData() {
+      // Fetch initial historical data
+      const initialReadings = await getZoneReadings(selectedZoneId!);
+      setReadings(initialReadings);
+      setLoading(false);
+
+      // Set up a real-time listener for new readings
+      unsubscribe = onZoneReadingsUpdate(selectedZoneId!, (newReading) => {
+        setReadings((prevReadings) => {
+          const updatedReadings = [...prevReadings, newReading];
+          // Keep the number of readings to a maximum
+          if (updatedReadings.length > MAX_READINGS_IN_CHART) {
+            return updatedReadings.slice(updatedReadings.length - MAX_READINGS_IN_CHART);
+          }
+          return updatedReadings;
+        });
+      });
+    }
+
+    setupZoneData();
+
+    // Cleanup: Unsubscribe from the listener when the component unmounts or the zone changes
+    return () => {
+      if (unsubscribe) {
+        unsubscribe();
+      }
+    };
+  }, [selectedZoneId]);
 
   const chartConfig = {
     backgroundColor: "#ffffff",
@@ -48,38 +102,24 @@ export default function DetailsScreen() {
     },
   };
 
-  const chartData = {
-    labels: ["0", "1", "2", "3", "4"],
-    datasets: [
-      {
-        data: selectedZone.humidityData,
-        color: (opacity = 1) => `rgba(34, 197, 94, ${opacity})`,
-        strokeWidth: 2,
-      },
-    ],
-  };
+  // Prepare data for charts, show empty state if no readings
+  const chartLabels = readings.length > 0 ? readings.map(r => format(r.timestamp, 'HH:mm')) : ["-"];
+  const humidityData = readings.length > 0 ? readings.map(r => parseFloat(r.humidity)) : [0];
+  const tempData = readings.length > 0 ? readings.map(r => parseFloat(r.temperature)) : [0];
+  const co2Data = readings.length > 0 ? readings.map(r => parseFloat(r.co2Level)) : [0];
 
-  const tempChartData = {
-    labels: ["0", "1", "2", "3", "4"],
-    datasets: [
-      {
-        data: selectedZone.tempData,
-        color: (opacity = 1) => `rgba(34, 197, 94, ${opacity})`,
-        strokeWidth: 2,
-      },
-    ],
-  };
+  const humidityChartData = { labels: chartLabels, datasets: [{ data: humidityData }] };
+  const tempChartData = { labels: chartLabels, datasets: [{ data: tempData }] };
+  const co2ChartData = { labels: chartLabels, datasets: [{ data: co2Data }] };
 
-  const windChartData = {
-    labels: ["0", "1", "2", "3", "4"],
-    datasets: [
-      {
-        data: selectedZone.windData,
-        color: (opacity = 1) => `rgba(34, 197, 94, ${opacity})`,
-        strokeWidth: 2,
-      },
-    ],
-  };
+  if (zonesLoading) {
+    return (
+      <LinearGradient colors={gradientColors} style={styles.centered}>
+        <ActivityIndicator size="large" color="white" />
+        <Text style={styles.loadingText}>Cargando Zonas...</Text>
+      </LinearGradient>
+    );
+  }
 
   return (
     <LinearGradient colors={gradientColors} style={styles.container}>
@@ -92,9 +132,8 @@ export default function DetailsScreen() {
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.content}>
-            <Text style={styles.title}>Historial</Text>
+            <Text style={styles.title}>Historial de Lecturas</Text>
 
-            {/* Selector de zona */}
             <View style={styles.pickerContainer}>
               <Text style={styles.pickerLabel}>Seleccionar zona</Text>
               <View style={styles.pickerWrapper}>
@@ -104,7 +143,7 @@ export default function DetailsScreen() {
                   style={styles.picker}
                   dropdownIconColor="#16a34a"
                 >
-                  {zonesDataDetails.map((zone) => (
+                  {zones.map((zone) => (
                     <Picker.Item
                       key={zone.id}
                       label={zone.name}
@@ -115,65 +154,29 @@ export default function DetailsScreen() {
               </View>
             </View>
 
-            {/* Gráficos */}
-            <View style={styles.chartsContainer}>
-              {/* Humedad */}
-              <View style={styles.chartCard}>
-                <Text style={styles.chartTitle}>Humedad</Text>
-                <LineChart
-                  data={chartData}
-                  width={screenWidth - 80}
-                  height={220}
-                  chartConfig={chartConfig}
-                  bezier
-                  style={styles.chart}
-                  withInnerLines={true}
-                  withOuterLines={true}
-                  withVerticalLabels={true}
-                  withHorizontalLabels={true}
-                  fromZero={true}
-                  segments={4}
-                />
+            {loading ? (
+              <View style={styles.centered}>
+                <ActivityIndicator size="large" color="white" />
+                <Text style={styles.loadingText}>Cargando lecturas...</Text>
               </View>
+            ) : (
+              <View style={styles.chartsContainer}>
+                <View style={styles.chartCard}>
+                  <Text style={styles.chartTitle}>Humedad (%)</Text>
+                  <LineChart data={humidityChartData} width={screenWidth - 80} height={220} chartConfig={chartConfig} bezier style={styles.chart} fromZero />
+                </View>
 
-              {/* Temperatura */}
-              <View style={styles.chartCard}>
-                <Text style={styles.chartTitle}>Temperatura</Text>
-                <LineChart
-                  data={tempChartData}
-                  width={screenWidth - 80}
-                  height={220}
-                  chartConfig={chartConfig}
-                  bezier
-                  style={styles.chart}
-                  withInnerLines={true}
-                  withOuterLines={true}
-                  withVerticalLabels={true}
-                  withHorizontalLabels={true}
-                  fromZero={true}
-                  segments={4}
-                />
-              </View>
+                <View style={styles.chartCard}>
+                  <Text style={styles.chartTitle}>Temperatura (°C)</Text>
+                  <LineChart data={tempChartData} width={screenWidth - 80} height={220} chartConfig={chartConfig} bezier style={styles.chart} fromZero />
+                </View>
 
-              {/* Viento */}
-              <View style={styles.chartCard}>
-                <Text style={styles.chartTitle}>Viento</Text>
-                <LineChart
-                  data={windChartData}
-                  width={screenWidth - 80}
-                  height={220}
-                  chartConfig={chartConfig}
-                  bezier
-                  style={styles.chart}
-                  withInnerLines={true}
-                  withOuterLines={true}
-                  withVerticalLabels={true}
-                  withHorizontalLabels={true}
-                  fromZero={true}
-                  segments={4}
-                />
+                <View style={styles.chartCard}>
+                  <Text style={styles.chartTitle}>Nivel de CO2 (ppm)</Text>
+                  <LineChart data={co2ChartData} width={screenWidth - 80} height={220} chartConfig={chartConfig} bezier style={styles.chart} fromZero />
+                </View>
               </View>
-            </View>
+            )}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -184,6 +187,16 @@ export default function DetailsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  centered: {
+    flex: 1,
+    justifyContent: 'flex-start',
+    alignItems: 'center',
+  },
+  loadingText: {
+    marginTop: 10,
+    color: 'white',
+    fontSize: 16,
   },
   keyboardView: {
     flex: 1,
@@ -225,6 +238,7 @@ const styles = StyleSheet.create({
   },
   picker: {
     height: 50,
+    marginHorizontal: 4,
   },
   chartsContainer: {
     width: "100%",
@@ -233,7 +247,7 @@ const styles = StyleSheet.create({
   chartCard: {
     backgroundColor: "white",
     borderRadius: 12,
-    padding: 16,
+    padding: 12,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
@@ -247,7 +261,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   chart: {
-    marginVertical: 8,
-    borderRadius: 8,
+    marginVertical: 2,
+    borderRadius: 2,
   },
 });

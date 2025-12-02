@@ -1,20 +1,43 @@
-import { zonesData } from '@/components/tempData/data';
+import { getDisasterZones } from '@/lib/firebase/firestore';
+import { DisasterZone } from '@/interfaces/DisasterZone';
 import { gradientColors } from '@/constants/theme';
 import { getRiskColor, getRiskText } from '@/src/utils/detailsUtils';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-
-
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 export default function HomeScreen() {
   const router = useRouter();
+  const [zones, setZones] = useState<DisasterZone[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const handleCardPress = (zone: any) => {
+  useEffect(() => {
+    async function loadZones() {
+      setLoading(true);
+      const fetchedZones = await getDisasterZones();
+      setZones(fetchedZones);
+      setLoading(false);
+    }
+    loadZones();
+  }, []);
+
+  const handleCardPress = (zone: DisasterZone) => {
     // Navegar a la pantalla de detalles con el ID de la zona
     router.push(`/(tabs)/details?zoneId=${zone.id}`);
   };
+
+  if (loading) {
+    return (
+      <LinearGradient colors={gradientColors} style={styles.container}>
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" color="white" />
+          <Text style={styles.loadingText}>Cargando Zonas...</Text>
+        </View>
+      </LinearGradient>
+    );
+  }
 
   return (
     <LinearGradient colors={gradientColors} style={styles.container}>
@@ -29,7 +52,7 @@ export default function HomeScreen() {
           <View style={styles.content}>
             <Text style={styles.title}>Estado de zonas</Text>
 
-            {zonesData.map((zone) => (
+            {zones.map((zone) => (
               <TouchableOpacity
                 key={zone.id}
                 style={styles.card}
@@ -46,17 +69,17 @@ export default function HomeScreen() {
                 <View style={styles.dataContainer}>
                   <View style={styles.dataItem}>
                     <Ionicons name="thermometer-outline" size={18} color="#666" />
-                    <Text style={styles.dataText}>Temp: {zone.temp}°C</Text>
+                    <Text style={styles.dataText}>Temp: {zone.currentTemperature}°C</Text>
                   </View>
 
                   <View style={styles.dataItem}>
                     <Ionicons name="water-outline" size={18} color="#666" />
-                    <Text style={styles.dataText}>Humedad: {zone.humidity}%</Text>
+                    <Text style={styles.dataText}>Humedad: {zone.currentHumidity}%</Text>
                   </View>
 
                   <View style={styles.dataItem}>
-                    <Ionicons name="cloudy-outline" size={18} color="#666" />
-                    <Text style={styles.dataText}>Viento: {zone.wind}m/s</Text>
+                    <Ionicons name="cloud-outline" size={18} color="#666" />
+                    <Text style={styles.dataText}>CO2: {zone.currentCo2}ppm</Text>
                   </View>
                 </View>
               </TouchableOpacity>
@@ -71,6 +94,16 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  centered: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loadingText: {
+    marginTop: 10,
+    color: 'white',
+    fontSize: 16,
   },
   keyboardView: {
     flex: 1,
